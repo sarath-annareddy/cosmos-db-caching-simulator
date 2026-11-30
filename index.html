@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#0b1226" />
+  <meta name="description" content="Interactive Cosmos DB for MongoDB read-RU avoidance and workload-aware caching policy simulator." />
+  <title>Beyond Request Units | Cosmos DB Caching Simulator</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to simulator</a>
+  <header class="topbar"><div class="container nav">
+    <a href="#main" class="brand"><span class="brand-symbol">✦</span><span>Beyond <b>Request Units</b></span></a>
+    <div class="nav-links"><a href="#simulator">Simulator</a><a href="#architecture">Architecture</a><a href="#assumptions">Methodology</a></div>
+  </div></header>
+  <main id="main">
+    <section class="hero container">
+      <div class="eyebrow"><span class="live-dot"></span> INTERACTIVE ARCHITECTURE LAB · AZURE COSMOS DB FOR MONGODB</div>
+      <h1>Make fewer database requests.<br/><span class="gradient">Make smarter caching decisions.</span></h1>
+      <p class="hero-sub">Explore read-RU avoidance, write-aware caching policies, and the tradeoff between performance, freshness, and cost. All calculations run locally in your browser.</p>
+      <div class="hero-actions"><a class="btn primary" href="#simulator">Explore the simulator <span aria-hidden="true">↘</span></a><button class="btn ghost" id="resetTop" type="button">Reset to example</button></div>
+      <p class="hero-note">Scenario model, not an Azure invoice estimator · No credentials · No server</p>
+    </section>
+    <section id="simulator" class="container section">
+      <div class="section-heading"><div><div class="kicker">01 / EXPLORE</div><h2>Workload simulator</h2><p>Adjust the traffic and caching assumptions. Calculations update immediately.</p></div><button id="copyScenario" class="btn outline" type="button">Copy scenario summary</button></div>
+      <div class="layout">
+        <div class="panel controls">
+          <div class="panel-top"><h3>Inputs</h3><span class="pill">Editable model</span></div>
+          <div class="control"><div class="control-head"><label for="reads">Daily read requests</label><output id="readsValue" for="reads"></output></div><input id="reads" type="range" min="100000" max="20000000" step="100000" value="1000000"/><div class="range-label"><span>100K</span><span>20M</span></div></div>
+          <div class="control"><div class="control-head"><label for="ru">Average RU per uncached read</label><output id="ruValue" for="ru"></output></div><input id="ru" type="range" min="1" max="30" step="0.5" value="5"/><div class="range-label"><span>1 RU</span><span>30 RU</span></div></div>
+          <div class="control"><div class="control-head"><label for="hit">Cache-hit ratio</label><output id="hitValue" for="hit"></output></div><input id="hit" type="range" min="0" max="100" step="1" value="85"/><div class="range-label"><span>0%</span><span>100%</span></div></div>
+          <div class="control"><div class="control-head"><label for="writes">Document mutations per minute</label><output id="writesValue" for="writes"></output></div><input id="writes" type="range" min="0" max="120" step="1" value="0"/><div class="range-label"><span>0 / min</span><span>120 / min</span></div></div>
+          <div class="control"><div class="control-head"><label for="readRate">Document reads per minute</label><output id="readRateValue" for="readRate"></output></div><input id="readRate" type="range" min="0" max="1000" step="10" value="300"/><div class="range-label"><span>0 / min</span><span>1,000 / min</span></div><small>Per-document access frequency for caching classification; separate from total application reads above.</small></div>
+          <div class="control"><label for="freshness">Required freshness / correctness</label><select id="freshness"><option value="eventual">Eventual freshness acceptable</option><option value="bounded">Bounded staleness preferred</option><option value="authoritative">Authoritative validation required</option></select><small>Critical workflows bypass non-authoritative cached reads.</small></div>
+          <details class="advanced"><summary>Advanced: cache-refresh overhead</summary><div class="advanced-content"><div class="control"><div class="control-head"><label for="refresh">Cosmos DB refresh reads / day</label><output id="refreshValue" for="refresh"></output></div><input id="refresh" type="range" min="0" max="1000000" step="10000" value="30000"/><div class="range-label"><span>0</span><span>1M</span></div></div><small>Additional DB reads triggered by prewarming, refresh or invalidation; costed at the same average RU/read for simplicity. Writes and CDC overhead are excluded.</small></div></details>
+          <button class="btn outline full" id="reset" type="button">Restore example defaults</button>
+        </div>
+        <div class="results">
+          <div class="metric-grid">
+            <article class="metric panel"><span class="metric-name">Baseline read demand</span><strong id="baselineMetric" class="metric-value">—</strong><span class="metric-foot">RUs per day without caching</span></article>
+            <article class="metric panel"><span class="metric-name">Avoided read RUs</span><strong id="avoidedMetric" class="metric-value green">—</strong><span class="metric-foot">From cache-served requests</span></article>
+            <article class="metric panel"><span class="metric-name">Remaining + refresh RUs</span><strong id="remainingMetric" class="metric-value">—</strong><span class="metric-foot">Modeled Cosmos DB read demand/day</span></article>
+            <article class="metric panel"><span class="metric-name">Net read-RU reduction</span><strong id="reductionMetric" class="metric-value cyan">—</strong><span class="metric-foot">After modeled refresh reads</span></article>
+          </div>
+          <div class="panel chart-panel"><div class="panel-top"><div><h3>Read-RU comparison</h3><p>Baseline vs. caching + refresh overhead</p></div><span class="chart-unit">RUs / day</span></div><div class="bars"><div class="bar-item"><div class="bar-label"><span>Without caching</span><b id="beforeLabel"></b></div><div class="bar-track"><div id="beforeBar" class="bar baseline"></div></div></div><div class="bar-item"><div class="bar-label"><span>With caching</span><b id="afterLabel"></b></div><div class="bar-track"><div id="afterBar" class="bar after"></div></div></div></div><p class="chart-detail" id="trafficLine"></p></div>
+          <div class="panel note-panel"><div class="panel-top"><h3>Interpretation</h3><span class="pill small">Model assumptions</span></div><p id="interpretation"></p><div class="alert"><span aria-hidden="true">ⓘ</span><span>Read-RU reductions are <b>not</b> the same as Azure bill savings. Provisioned RU/s, peak usage, Redis costs, writes, change-stream processing, and reliability overhead affect realized economics.</span></div></div>
+        </div>
+      </div>
+    </section>
+    <section id="architecture" class="container section">
+      <div class="section-heading"><div><div class="kicker">02 / DECIDE</div><h2>Workload-aware cache policy</h2><p>Classification considers reads, mutations, and correctness needs—not simply one universal TTL.</p></div></div>
+      <div class="policy-grid"><article class="panel policy-card"><span class="pill">CURRENT SCENARIO</span><h3 id="policyName">—</h3><p id="policyDescription"></p><div class="policy-detail"><span>Suggested approach</span><strong id="policyApproach"></strong></div><div class="policy-detail"><span>Illustrative TTL</span><strong id="policyTTL"></strong></div><p class="policy-warning" id="policyWarning"></p></article>
+        <div class="panel graph-wrap"><div class="panel-top"><h3>Architecture decision graph</h3><span class="pill small">Live classification</span></div>
+          <svg viewBox="0 0 650 345" class="graph" role="img" aria-label="Workload is evaluated by read and mutation rate, plus correctness requirements, to select a cache strategy">
+            <defs><linearGradient id="graphGradient" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#00d0e5"/><stop offset="1" stop-color="#907bff"/></linearGradient></defs>
+            <path d="M325 55 V90 M325 147 V175 M325 175 H83 V211 M325 175 H245 V211 M325 175 H405 V211 M325 175 H567 V211" fill="none" stroke="#536789" stroke-width="2"/>
+            <rect class="graph-node root" x="211" y="10" width="228" height="45" rx="12"/><text x="325" y="38" class="graph-label" text-anchor="middle">Business workload</text>
+            <rect class="graph-node root" x="211" y="90" width="228" height="57" rx="12"/><text x="325" y="113" class="graph-label" text-anchor="middle">Read rate · Change rate</text><text x="325" y="132" class="graph-sub" text-anchor="middle">Freshness / correctness</text>
+            <g id="graphStable"><rect class="graph-node" x="5" y="211" width="150" height="68" rx="12"/><text class="graph-label" x="80" y="234" text-anchor="middle">Hot / Stable</text><text class="graph-sub" x="80" y="257" text-anchor="middle">Long TTL + CDC</text></g>
+            <g id="graphVolatile"><rect class="graph-node" x="170" y="211" width="150" height="68" rx="12"/><text class="graph-label" x="245" y="234" text-anchor="middle">Hot / Volatile</text><text class="graph-sub" x="245" y="257" text-anchor="middle">Short TTL + CDC</text></g>
+            <g id="graphCold"><rect class="graph-node" x="335" y="211" width="150" height="68" rx="12"/><text class="graph-label" x="410" y="234" text-anchor="middle">Cold workload</text><text class="graph-sub" x="410" y="257" text-anchor="middle">Selective / direct</text></g>
+            <g id="graphCritical"><rect class="graph-node" x="500" y="211" width="145" height="68" rx="12"/><text class="graph-label" x="572" y="234" text-anchor="middle">Critical</text><text class="graph-sub" x="572" y="257" text-anchor="middle">Authoritative</text></g>
+            <text class="graph-bottom" x="325" y="317" text-anchor="middle">Cosmos DB = source of truth · Redis = optional read accelerator</text>
+          </svg>
+          <p class="graph-caption">Illustrative policy decision graph, not a live Azure architecture discovery.</p>
+        </div>
+      </div>
+      <div class="panel flow-panel"><h3>Change-driven cache-aside architecture</h3><div class="flow-diagram" aria-label="Clients route through API and caching policy; Redis and Cosmos DB interact, with change streams driving invalidation"><div class="flow-node">Clients <span>Web · Mobile · APIs</span></div><div class="flow-arrow">→</div><div class="flow-node highlight">Application + policy <span>Reads · writes · freshness</span></div><div class="flow-arrow">→</div><div class="flow-node">Redis cache <span>Hot data / short or long TTL</span></div><div class="flow-arrow">↔</div><div class="flow-node">Cosmos DB <span>MongoDB API · truth</span></div></div><div class="change-note">Cosmos DB committed updates → MongoDB change stream → replay-safe cache invalidation / refresh</div></div>
+    </section>
+    <section id="assumptions" class="container section methodology"><div class="kicker">03 / UNDERSTAND</div><h2>Modeling notes & limitations</h2><div class="info-grid"><div class="panel info"><h3>What it calculates</h3><p><code>Baseline RUs = daily reads × RU/read</code><br/><code>Avoided RUs = reads × hit rate × RU/read</code><br/><code>Remaining RUs = misses × RU/read + refreshes × RU/read</code></p><p>Net reduction is baseline minus remaining, divided by baseline. It can be negative if refresh overhead exceeds savings.</p></div><div class="panel info"><h3>What it does not calculate</h3><p>No Azure pricing or live billing data, write RUs, CDC processing costs, Redis pricing, request bursts, physical partition limits, or consistency guarantees. Average daily RUs cannot be directly used to infer required provisioned RU/s.</p></div><div class="panel info"><h3>Freshness guidance</h3><p>Change-driven invalidation reduces stale windows, but does not guarantee strong consistency. Production systems must address out-of-order events, concurrent cache fills, missed change events, soft deletes, and cache fallback protection.</p></div><div class="panel info"><h3>Platform scope</h3><p>Designed as a teaching aid for the RU-based Azure Cosmos DB API for MongoDB with an application-managed Redis layer. Do not assume Cosmos DB for NoSQL integrated-cache or change-feed implementation details apply unchanged.</p></div></div>
+      <p class="sources">Further reading: <a href="https://learn.microsoft.com/en-us/azure/cosmos-db/request-units" target="_blank" rel="noopener noreferrer">Cosmos DB Request Units ↗</a> · <a href="https://learn.microsoft.com/en-us/azure/cosmos-db/mongodb/change-streams" target="_blank" rel="noopener noreferrer">MongoDB change streams ↗</a> · <a href="https://medium.com/walmartglobaltech/azure-cosmos-for-mongodb-optimization-techniques-938713913278" target="_blank" rel="noopener noreferrer">Original Walmart Global Tech article ↗</a></p>
+    </section>
+  </main>
+  <footer class="container footer"><span>Beyond Request Units · Interactive architectural exploration</span><span>Static GitHub Pages app · MIT License</span></footer>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
